@@ -1,8 +1,14 @@
 package de.opsuchtlager.test;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
 import java.util.Map;
+import java.util.zip.Inflater;
 
 import de.opsuchtlager.Kiste;
 import de.opsuchtlager.Lager;
@@ -16,6 +22,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.inventory.ClickType;
 import org.lwjgl.glfw.GLFW;
 
 /** Spielt die Mod in einem echten Minecraft durch: markieren, öffnen, zählen, kopieren, abbauen. */
@@ -50,7 +57,15 @@ public class LagerTest implements FabricClientGameTest {
 			// Markieren mit K, dann öffnen
 			c.getInput().pressKey(GLFW.GLFW_KEY_K);
 			c.waitTicks(3);
-			pruefe("K markiert die Kiste", anzahl() == 1 && kiste(0, 100, -2) != null);
+			pruefe("K allein markiert nichts", anzahl() == 0 && c.computeOnClient(mc -> LagerMod.get().auswahl()));
+			bild("2a_auswahl_an");
+			c.getInput().pressKey(o -> o.keyAttack);
+			c.waitTicks(5);
+			pruefe("Linksklick markiert die Kiste", anzahl() == 1 && kiste(0, 100, -2) != null);
+			pruefe("Kiste steht noch, auch im Kreativmodus", c.computeOnClient(mc -> Ort.an(mc.level, new BlockPos(0, 100, -2)) != null));
+			bild("2b_ausgewaehlt");
+			c.getInput().pressKey(GLFW.GLFW_KEY_K);
+			c.waitTicks(3);
 			pruefe("noch nicht gezählt", kiste(0, 100, -2).zeit() == 0);
 			bild("2_markiert");
 			oeffne();
@@ -73,8 +88,7 @@ public class LagerTest implements FabricClientGameTest {
 
 			// Doppelkiste: eine Hälfte markieren, beide zählen
 			stelle(-3.5, 0.5, "-3.5 100.4 -1.5");
-			c.getInput().pressKey(GLFW.GLFW_KEY_K);
-			c.waitTicks(2);
+			waehle(false);
 			oeffne();
 			schliesse();
 			pruefe("Doppelkiste zählt einmal mit beiden Hälften", anzahl() == 3 && summe("SAND") == 50, summe("SAND"));
@@ -82,8 +96,7 @@ public class LagerTest implements FabricClientGameTest {
 
 			// Endertruhe
 			stelle(0.5, 1.5, "0.5 100.4 4.5");
-			c.getInput().pressKey(GLFW.GLFW_KEY_K);
-			c.waitTicks(2);
+			waehle(false);
 			s.runCommand("item replace entity @a enderchest.0 with minecraft:emerald 3");
 			oeffne();
 			schliesse();
@@ -98,19 +111,43 @@ public class LagerTest implements FabricClientGameTest {
 			pruefe("neuer Stand nach dem Öffnen", summe("OAK_LOG") == 64, summe("OAK_LOG"));
 			pruefe("nur von Hand markierte Kisten", anzahl() == 4, anzahl());
 
+			// Etwas herausnehmen: zählt sofort, ohne die Kiste noch einmal anzuklicken
+			oeffne();
+			c.runOnClient(mc -> mc.gameMode.handleInventoryMouseClick(mc.player.containerMenu.containerId, 2, 0, ClickType.QUICK_MOVE, mc.player));
+			c.waitTicks(3);
+			List<URI> geoeffnet = new ArrayList<>();
+			c.runOnClient(mc -> LagerMod.browser = geoeffnet::add);
+			c.getInput().pressKey(GLFW.GLFW_KEY_J);
+			c.waitTicks(3);
+			pruefe("J lädt auch bei offener Kiste hoch", geoeffnet.size() == 1, geoeffnet);
+			schliesse();
+			pruefe("Entnommenes ist sofort abgezogen", summe("STONE") == 0 && summe("OAK_LOG") == 64, summe("STONE"));
+			c.waitTicks(40);
+
 			// Befehl und Kopieren
 			c.runOnClient(mc -> mc.player.connection.sendCommand("oplager"));
 			c.waitTicks(3);
 			c.runOnClient(mc -> mc.player.connection.sendCommand("oplager kisten"));
 			c.waitTicks(3);
+			stelle(6.5, 6.5, "6.5 110 -1.5");
 			c.getInput().pressKey(GLFW.GLFW_KEY_J);
 			c.waitTicks(3);
-			bild("6_befehl_und_kopieren");
+			pruefe("J geht überall, auch ohne auf eine Kiste zu schauen", geoeffnet.size() == 2);
+			String adresse = geoeffnet.get(1).toString();
+			System.out.println("ADRESSE " + adresse);
+			pruefe("alle ausgewählten Kisten sind in der Adresse", auspacken(adresse).equals(c.computeOnClient(mc -> mc.keyboardHandler.getClipboard())), auspacken(adresse));
+			bild("6_befehl_und_hochladen");
+			URI gross = LagerMod.ziel("A".repeat(9000));
+			try {
+				pruefe("großes Lager geht über eine Datei", gross.getScheme().equals("file") && Files.readString(Path.of(gross)).contains("#lager=" + "A".repeat(9000) + "\""), gross);
+			} catch (java.io.IOException e) {
+				throw new AssertionError(e);
+			}
 			String text = c.computeOnClient(mc -> LagerMod.get().lager().export());
 			String ablage = c.computeOnClient(mc -> mc.keyboardHandler.getClipboard());
 			System.out.println("EXPORT " + text);
 			System.out.println("ABLAGE " + (ablage.contains("opsucht-lager") ? "gefüllt" : "leer: " + ablage));
-			pruefe("Kopie enthält die Waren", text.contains("\"OAK_LOG\":64") && text.contains("\"GLASS\":7") && text.contains("Excalibur"));
+			pruefe("alle vier Kisten sind dabei", text.contains("\"kisten\":4") && text.contains("\"OAK_LOG\":64") && text.contains("\"GLASS\":7") && text.contains("\"SAND\":50") && text.contains("\"EMERALD\":3") && text.contains("Excalibur"));
 			pruefe("keine Koordinaten in der Kopie", !text.contains("minecraft:") && !text.contains("bloecke"));
 
 			// Schimmer nur, wo die Kiste zu sehen ist
@@ -136,15 +173,50 @@ public class LagerTest implements FabricClientGameTest {
 			c.waitTicks(40);
 			pruefe("abgebautes Fass zählt nicht mehr", anzahl() == 3 && summe("GLASS") == 0, anzahl());
 
-			// Markierung wieder lösen
+			// Noch einmal schlagen ändert nichts, Schleichen + Linksklick löst die Markierung
 			stelle(0.5, 0.5, "0.5 100.4 -1.5");
+			waehle(false);
+			pruefe("zweimal schlagen löst nichts", anzahl() == 3);
+			waehle(true);
+			pruefe("Schleichen + Linksklick löst die Markierung", anzahl() == 2 && summe("OAK_LOG") == 0, anzahl());
+
+			// Gedrückt halten und drüberziehen, im Überlebensmodus
+			s.runCommand("gamemode survival @a");
+			for (int x = -2; x <= 2; x++) s.runCommand("setblock " + x + " 100 -7 minecraft:chest[facing=south]{Items:[{Slot:0b,id:\"minecraft:dirt\",count:1}]}");
+			stelle(0.5, -4.5, "0.5 100.5 -6.5");
+			c.getInput().pressKey(GLFW.GLFW_KEY_K);
+			c.runOnClient(mc -> {
+				mc.player.setXRot(25);
+				mc.player.setYRot(132);
+			});
+			c.waitTicks(2);
+			c.getInput().holdKey(o -> o.keyAttack);
+			for (int i = 0; i <= 12; i++) {
+				float yaw = 132 + i * 8;
+				c.runOnClient(mc -> mc.player.setYRot(yaw));
+				c.waitTick();
+			}
+			pruefe("fünf Kisten in gut einer halben Sekunde", anzahl() == 7, anzahl());
+			bild("6b_gezogen");
+			c.runOnClient(mc -> mc.player.setYRot(180));
+			c.waitTicks(100);
+			c.getInput().releaseKey(o -> o.keyAttack);
+			c.waitTicks(3);
+			pruefe("fünf Sekunden draufhalten baut nichts ab", c.computeOnClient(mc -> java.util.stream.IntStream.rangeClosed(-2, 2).allMatch(x -> Ort.an(mc.level, new BlockPos(x, 100, -7)) != null)));
 			c.getInput().pressKey(GLFW.GLFW_KEY_K);
 			c.waitTicks(3);
-			pruefe("K löst die Markierung", anzahl() == 2 && summe("OAK_LOG") == 0);
+			Lager platte = new Lager(datei);
+			platte.lade();
+			platte.server(c.computeOnClient(mc -> "einzelspieler/" + mc.getSingleplayerServer().getWorldData().getLevelName()));
+			pruefe("Auswahl ist gespeichert", platte.kisten().size() == 7, platte.kisten().size());
+			c.getInput().holdKeyFor(o -> o.keyAttack, 100);
+			c.waitTicks(40);
+			pruefe("Auswahl aus: Abbauen geht wieder normal", anzahl() == 6, anzahl());
+			s.runCommand("gamemode creative @a");
+			stelle(0.5, 0.5, "0.5 100.4 -1.5");
 
 			// Servermenü in Kistenform darf nicht als Kiste zählen: 6 Reihen passen nicht zu einer einzelnen Kiste
-			c.getInput().pressKey(GLFW.GLFW_KEY_K);
-			c.waitTicks(2);
+			waehle(false);
 			s.runCommand("setblock 0 101 -2 minecraft:stone");
 			c.getInput().pressKey(o -> o.keyUse);
 			c.waitTicks(3);
@@ -175,9 +247,12 @@ public class LagerTest implements FabricClientGameTest {
 			bild("10_deutsch_hinweis");
 			s.runCommand("setblock 4 100 -2 minecraft:barrel[facing=up]");
 			stelle(4.5, 0.5, "4.5 100.5 -1.5");
+			c.waitTicks(60);
 			c.getInput().pressKey(GLFW.GLFW_KEY_K);
+			c.waitTicks(2);
+			c.getInput().pressKey(o -> o.keyAttack);
 			c.waitTicks(3);
-			bild("11_deutsch_fass");
+			bild("11_deutsch_auswahl");
 		}
 		System.out.println("LAGERTEST ALLES OK, " + gut + " Prüfungen");
 	}
@@ -185,6 +260,30 @@ public class LagerTest implements FabricClientGameTest {
 	private void stelle(double x, double z, String ziel) {
 		s.runCommand("execute as @a at @s anchored eyes run tp @s " + x + " 100 " + z + " facing " + ziel);
 		c.waitTicks(10);
+	}
+
+	/** Auswahl an, einmal schlagen, Auswahl aus. */
+	private void waehle(boolean loesen) {
+		c.getInput().pressKey(GLFW.GLFW_KEY_K);
+		c.waitTicks(2);
+		if (loesen) c.getInput().holdKey(o -> o.keyShift);
+		c.waitTicks(2);
+		c.getInput().pressKey(o -> o.keyAttack);
+		c.waitTicks(3);
+		if (loesen) c.getInput().releaseKey(o -> o.keyShift);
+		c.getInput().pressKey(GLFW.GLFW_KEY_K);
+		c.waitTicks(3);
+	}
+
+	private static String auspacken(String adresse) {
+		try {
+			Inflater i = new Inflater(true);
+			i.setInput(Base64.getUrlDecoder().decode(adresse.substring(adresse.indexOf("#lager=") + 7)));
+			byte[] b = new byte[100000];
+			return new String(b, 0, i.inflate(b), StandardCharsets.UTF_8);
+		} catch (Exception e) {
+			return "kaputt: " + e;
+		}
 	}
 
 	private void oeffne() {

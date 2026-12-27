@@ -1,5 +1,6 @@
 package de.opsuchtlager;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -8,10 +9,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.zip.Deflater;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -24,12 +27,14 @@ public final class Lager {
 
 	private static final class Datei {
 		boolean rahmen = true;
+		boolean browser = true;
 		Map<String, List<Kiste>> server = new LinkedHashMap<>();
 	}
 
 	private final Path pfad;
 	private Datei daten = new Datei();
 	private String server = "";
+	private boolean ungespeichert;
 
 	public Lager(Path pfad) {
 		this.pfad = pfad;
@@ -51,7 +56,13 @@ public final class Lager {
 		}
 	}
 
+	/** Beim schnellen Markieren wird erst gespeichert, wenn die Maustaste los ist. */
+	public void speichereWennNoetig() {
+		if (ungespeichert) speichere();
+	}
+
 	public void speichere() {
+		ungespeichert = false;
 		try {
 			Files.createDirectories(pfad.getParent());
 			Path neu = pfad.resolveSibling(pfad.getFileName() + ".neu");
@@ -84,14 +95,14 @@ public final class Lager {
 			k = new Kiste();
 			k.setzeOrt(ort);
 			daten.server.computeIfAbsent(server, s -> new ArrayList<>()).add(k);
-			speichere();
+			ungespeichert = true;
 		}
 		return k;
 	}
 
 	public boolean entferne(Kiste k) {
 		boolean weg = !kisten().isEmpty() && kisten().remove(k);
-		if (weg) speichere();
+		if (weg) ungespeichert = true;
 		return weg;
 	}
 
@@ -139,6 +150,20 @@ public final class Lager {
 		return daten.rahmen;
 	}
 
+	public boolean browser() {
+		return daten.browser;
+	}
+
+	public boolean browserUmschalten() {
+		daten.browser = !daten.browser;
+		speichere();
+		return daten.browser;
+	}
+
+	public long ungeoeffnet() {
+		return kisten().stream().filter(k -> k.zeit == 0).count();
+	}
+
 	public Map<String, Long> summe(boolean besonderes) {
 		Map<String, Long> s = new TreeMap<>();
 		for (Kiste k : kisten()) (besonderes ? k.besonderes : k.waren).forEach((n, v) -> s.merge(n, v, Long::sum));
@@ -152,9 +177,21 @@ public final class Lager {
 		o.addProperty("v", 1);
 		o.addProperty("zeit", System.currentTimeMillis());
 		o.addProperty("kisten", kisten().size());
-		o.addProperty("offen", kisten().stream().filter(k -> k.zeit == 0).count());
+		o.addProperty("offen", ungeoeffnet());
 		o.add("waren", GSON.toJsonTree(summe(false)));
 		o.add("besonderes", GSON.toJsonTree(summe(true)));
 		return GSON.toJson(o);
+	}
+
+	/** Das ganze Lager, klein gepackt für die Adresse der Webseite. Alles hinter dem # bleibt im Browser. */
+	public String gepackt() {
+		Deflater d = new Deflater(9, true);
+		d.setInput(export().getBytes(StandardCharsets.UTF_8));
+		d.finish();
+		ByteArrayOutputStream aus = new ByteArrayOutputStream();
+		byte[] puffer = new byte[4096];
+		while (!d.finished()) aus.write(puffer, 0, d.deflate(puffer));
+		d.end();
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(aus.toByteArray());
 	}
 }

@@ -21,8 +21,12 @@ final class Befehle {
 		d.register(ClientCommandManager.literal("oplager")
 				.executes(c -> uebersicht(c.getSource(), mod))
 				.then(ClientCommandManager.literal("kisten").executes(c -> kisten(c.getSource(), mod)))
-				.then(ClientCommandManager.literal("kopieren").executes(c -> {
-					mod.kopiere();
+				.then(ClientCommandManager.literal("hochladen").executes(c -> {
+					mod.hochladen();
+					return 1;
+				}))
+				.then(ClientCommandManager.literal("browser").executes(c -> {
+					c.getSource().sendFeedback(LagerMod.text(mod.lager().browserUmschalten() ? "browser.an" : "browser.aus"));
 					return 1;
 				}))
 				.then(ClientCommandManager.literal("rahmen").executes(c -> {
@@ -34,6 +38,7 @@ final class Befehle {
 							List<Kiste> l = mod.lager().kisten();
 							int n = IntegerArgumentType.getInteger(c, "nummer");
 							boolean ok = n <= l.size() && mod.lager().entferne(l.get(n - 1));
+							mod.lager().speichereWennNoetig();
 							c.getSource().sendFeedback(LagerMod.text(ok ? "entfernt" : "falsch"));
 							return ok ? 1 : 0;
 						})))
@@ -61,8 +66,8 @@ final class Befehle {
 				.forEach(e -> q.sendFeedback(LagerMod.text("zeile", LagerMod.zahl(e.getValue()), LagerMod.warenName(e.getKey()))));
 		int rest = waren.size() + besonderes.size() - Math.min(10, waren.size());
 		if (rest > 0) q.sendFeedback(LagerMod.text("mehr", rest).withStyle(ChatFormatting.GRAY));
-		long offen = lager.kisten().stream().filter(k -> k.zeit == 0).count();
-		if (offen > 0) q.sendFeedback(LagerMod.text("offen", offen).withStyle(ChatFormatting.YELLOW));
+		long offen = lager.ungeoeffnet();
+		if (offen > 0) q.sendFeedback(LagerMod.text("offen", offen).withStyle(ChatFormatting.AQUA));
 		return 1;
 	}
 

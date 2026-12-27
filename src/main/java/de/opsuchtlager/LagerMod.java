@@ -1,11 +1,15 @@
 package de.opsuchtlager;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
@@ -17,8 +21,10 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
@@ -28,13 +34,15 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Util;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
@@ -48,7 +56,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Merkt sich den Inhalt von Kisten, die der Spieler selbst markiert und selbst öffnet.
- * Die Mod liest nur mit: Sie klickt nichts, verschiebt nichts und schickt nichts an den Server.
+ * Die Mod liest nur mit: Sie klickt nichts, verschiebt nichts, öffnet keine Kisten und schickt nichts an den Server.
  */
 public final class LagerMod implements ClientModInitializer {
 	public static final String ID = "opsucht-lager";
@@ -75,6 +83,10 @@ public final class LagerMod implements ClientModInitializer {
 	private long geklicktUm;
 	private Offen offen;
 	private final List<Abbau> abbau = new ArrayList<>();
+	private boolean auswahl;
+	private long hochgeladenUm;
+	/** Öffnet die Webseite. Im Test austauschbar. */
+	public static Consumer<URI> browser = u -> Util.getPlatform().openUri(u);
 
 	public static LagerMod get() {
 		return instanz;
@@ -99,6 +111,8 @@ public final class LagerMod implements ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> {
 			geklickt = null;
 			offen = null;
+			auswahl = false;
+			lager.speichereWennNoetig();
 		});
 
 		UseBlockCallback.EVENT.register((spieler, level, hand, treffer) -> {
@@ -107,6 +121,12 @@ public final class LagerMod implements ClientModInitializer {
 				geklicktUm = System.currentTimeMillis();
 			}
 			return InteractionResult.PASS;
+		});
+		// Im Auswahlmodus markiert der Linksklick nur. Er baut nichts ab und geht nicht an den Server.
+		ClientPreAttackCallback.EVENT.register((mc, spieler, klicks) -> {
+			if (!auswahl) return false;
+			schlag();
+			return true;
 		});
 		// Menüs wie /markt sehen aus wie Kisten. Nach einem Befehl zählt der letzte Klick deshalb nicht mehr.
 		ClientSendMessageEvents.COMMAND.register(b -> geklickt = null);
@@ -122,7 +142,8 @@ public final class LagerMod implements ClientModInitializer {
 
 	private void tick(Minecraft mc) {
 		while (markieren.consumeClick()) if (mc.player != null && mc.screen == null) umschalten(mc);
-		while (kopieren.consumeClick()) if (mc.player != null && mc.screen == null) kopiere();
+		while (kopieren.consumeClick()) if (mc.player != null && mc.screen == null) hochladen();
+		if (!mc.options.keyAttack.isDown()) lager.speichereWennNoetig();
 		if (mc.level == null) {
 			abbau.clear();
 			return;
@@ -145,20 +166,33 @@ public final class LagerMod implements ClientModInitializer {
 		return Ort.an(mc.level, t.getBlockPos());
 	}
 
+	public boolean auswahl() {
+		return auswahl;
+	}
+
 	private void umschalten(Minecraft mc) {
+		auswahl = !auswahl;
+		if (!auswahl) lager.speichereWennNoetig();
+		mc.player.displayClientMessage(auswahl ? text("auswahl.an") : text("auswahl.aus", lager.kisten().size()), true);
+	}
+
+	/** Läuft bei jedem Bild, damit auch beim schnellen Drüberziehen keine Kiste ausgelassen wird. */
+	void ziehen() {
+		Minecraft mc = Minecraft.getInstance();
+		if (auswahl && mc.screen == null && mc.options.keyAttack.isDown()) schlag();
+	}
+
+	/** Die Kiste am Fadenkreuz markieren, beim Schleichen die Markierung lösen. */
+	private void schlag() {
+		Minecraft mc = Minecraft.getInstance();
 		Ort ort = angeschaut();
-		if (ort == null) {
-			mc.player.displayClientMessage(text("keine"), true);
-			return;
-		}
+		if (ort == null) return;
 		Kiste k = lager.suche(ort);
-		if (k != null) {
-			lager.entferne(k);
-			mc.player.displayClientMessage(text("entfernt"), true);
-		} else {
-			lager.markiere(ort);
-			mc.player.displayClientMessage(text("markiert"), true);
-		}
+		boolean weg = mc.options.keyShift.isDown();
+		if (weg == (k == null)) return;
+		if (weg) lager.entferne(k);
+		else lager.markiere(ort);
+		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, weg ? 0.6f : 1.4f));
 	}
 
 	private void bildOffen(Screen bild, int breite, int hoehe) {
@@ -180,9 +214,14 @@ public final class LagerMod implements ClientModInitializer {
 		beschrifte(o);
 		Screens.getButtons(bild).add(o.knopf);
 		ScreenEvents.afterTick(bild).register(s -> lies(o));
+		// Hochladen geht auch, während die Kiste offen ist
+		ScreenKeyboardEvents.afterKeyPress(bild).register((s, taste) -> {
+			if (kopieren.matches(taste)) hochladen();
+		});
 		ScreenEvents.remove(bild).register(s -> {
 			lies(o);
 			if (o.geaendert) lager.speichere();
+			else lager.speichereWennNoetig();
 			o.geaendert = false;
 			if (offen == o) offen = null;
 		});
@@ -221,19 +260,46 @@ public final class LagerMod implements ClientModInitializer {
 		o.geaendert = true;
 	}
 
-	public void kopiere() {
+	/** Alle markierten Kisten auf die Webseite bringen, egal wo der Spieler steht oder hinschaut. */
+	public void hochladen() {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null) return;
+		if (mc.player == null || System.currentTimeMillis() - hochgeladenUm < 1500) return;
 		if (lager.kisten().isEmpty()) {
 			mc.player.displayClientMessage(text("leer", markTaste()), false);
 			return;
 		}
+		hochgeladenUm = System.currentTimeMillis();
+		if (offen != null) lies(offen);
 		mc.keyboardHandler.setClipboard(lager.export());
+		URI ziel = lager.browser() ? ziel(lager.gepackt()) : null;
+		boolean direkt = ziel != null;
 		long stueck = lager.kisten().stream().mapToLong(Kiste::stueck).sum();
-		mc.player.displayClientMessage(text("kopiert", lager.summe(false).size() + lager.summe(true).size(), zahl(stueck))
-				.append(text("kopiert.link").withStyle(s -> s.withColor(ChatFormatting.GOLD).withUnderlined(true)
-						.withClickEvent(new ClickEvent.OpenUrl(URI.create(SEITE))))), false);
-		mc.player.displayClientMessage(text("kopiert.tipp").withStyle(ChatFormatting.GRAY), false);
+		int waren = lager.summe(false).size() + lager.summe(true).size();
+		mc.player.displayClientMessage(text(direkt ? "hoch" : "kopiert", lager.kisten().size(), waren, zahl(stueck)).withStyle(ChatFormatting.GOLD), false);
+		if (lager.ungeoeffnet() > 0) mc.player.displayClientMessage(text("offen", lager.ungeoeffnet()).withStyle(ChatFormatting.AQUA), false);
+		if (!direkt) mc.player.displayClientMessage(text("kopiert.tipp").withStyle(ChatFormatting.GRAY), false);
+		if (!direkt) return;
+		try {
+			browser.accept(ziel);
+		} catch (RuntimeException e) {
+			LOG.error("Browser konnte nicht geöffnet werden", e);
+		}
+	}
+
+	/** Windows nimmt keine beliebig langen Adressen an. Ein großes Lager geht deshalb über eine kleine Datei, die sofort weiterleitet. */
+	public static URI ziel(String gepackt) {
+		String adresse = SEITE + "=" + gepackt;
+		if (adresse.length() <= 2000) return URI.create(adresse);
+		Path datei = FabricLoader.getInstance().getConfigDir().resolve(ID).resolve("hochladen.html");
+		try {
+			Files.createDirectories(datei.getParent());
+			Files.writeString(datei, "<!doctype html><meta charset=\"utf-8\"><title>Lager wird hochgeladen</title><script>location.replace(\"" + adresse
+					+ "\")</script><p><a href=\"" + adresse + "\">Weiter zu deinem Lager</a></p>\n");
+			return datei.toUri();
+		} catch (IOException e) {
+			LOG.error("Datei zum Hochladen konnte nicht geschrieben werden", e);
+			return null;
+		}
 	}
 
 	Component markTaste() {

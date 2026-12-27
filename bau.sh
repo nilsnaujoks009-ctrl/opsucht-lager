@@ -16,7 +16,7 @@ if [ $ende = 0 ]; then
 	schritt spieltest xvfb-run -a -s "-screen 0 1280x960x24" gradle runClientGameTest --stacktrace --console=plain
 	schritt fertigtest xvfb-run -a -s "-screen 0 1280x960x24" gradle runFertigTest --stacktrace --console=plain
 fi
-for j in build/libs/opsucht-lager-*.jar; do [ -f "$j" ] && cp "$j" "$aus/"; done
+for j in build/libs/opsucht-lager-*.jar; do [ -f "$j" ] && cp "$j" "$aus/" && cp "$j" "$aus/opsucht-lager.jar"; done
 for d in build/run run-fertig run; do
 	[ -d "$d" ] || continue
 	ziel="$aus/bilder/$(echo "$d" | tr / _)"; mkdir -p "$ziel"
