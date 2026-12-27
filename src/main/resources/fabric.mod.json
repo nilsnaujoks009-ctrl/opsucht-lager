@@ -1,0 +1,18 @@
+{
+	"schemaVersion": 1,
+	"id": "opsucht-lager",
+	"version": "${version}",
+	"name": "OPSUCHT Lager",
+	"description": "Markiere deine Kisten und behalte den Überblick, was drin ist. Liest nur Kisten, die du selbst öffnest. Klickt nichts für dich. Inoffiziell.",
+	"authors": ["nilsnaujoks009-ctrl"],
+	"contact": { "sources": "https://github.com/nilsnaujoks009-ctrl/opsucht-lager" },
+	"icon": "assets/opsucht-lager/icon.png",
+	"environment": "client",
+	"entrypoints": { "client": ["de.opsuchtlager.LagerMod"] },
+	"depends": {
+		"fabricloader": ">=0.17.3",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}

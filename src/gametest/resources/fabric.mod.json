@@ -1,0 +1,9 @@
+{
+	"schemaVersion": 1,
+	"id": "opsucht-lager-test",
+	"version": "1.0.0",
+	"name": "OPSUCHT Lager Test",
+	"environment": "client",
+	"entrypoints": { "fabric-client-gametest": ["de.opsuchtlager.test.LagerTest"] },
+	"depends": { "opsucht-lager": "*" }
+}

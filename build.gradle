@@ -1,0 +1,64 @@
+plugins {
+	id 'fabric-loom' version "${loom_version}"
+}
+
+version = "${project.mod_version}+${project.minecraft_version}"
+group = 'de.opsuchtlager'
+base { archivesName = 'opsucht-lager' }
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = 'opsucht-lager-test'
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
+configurations {
+	prodMods { transitive = false }
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	prodMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	prodMods fabricApi.module('fabric-client-gametest-api-v1', project.fabric_api_version)
+}
+
+processResources {
+	def v = project.version
+	inputs.property 'version', v
+	filesMatching('fabric.mod.json') { expand 'version': v }
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+	it.options.encoding = 'UTF-8'
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+// Derselbe Test noch einmal mit der fertigen Mod-Datei, so wie sie im Launcher landet
+tasks.register('testJar', Jar) {
+	from sourceSets.gametest.output
+	archiveClassifier = 'test-dev'
+	destinationDirectory = layout.buildDirectory.dir('devlibs')
+}
+tasks.register('remapTestJar', net.fabricmc.loom.task.RemapJarTask) {
+	inputFile = tasks.named('testJar').flatMap { it.archiveFile }
+	classpath.from sourceSets.gametest.compileClasspath
+	archiveClassifier = 'test'
+	destinationDirectory = layout.buildDirectory.dir('testlibs')
+}
+tasks.register('runFertigTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	mods.setFrom project.files(configurations.prodMods, tasks.named('remapJar').flatMap { it.archiveFile }, tasks.named('remapTestJar').flatMap { it.archiveFile })
+	runDir = layout.projectDirectory.dir('run-fertig')
+	jvmArgs.addAll(['-Dfabric.client.gametest', '-Dfabric.client.gametest.disableNetworkSynchronizer=true'])
+}
