@@ -1,0 +1,3 @@
+bauen: gut
+spieltest: gut
+fertigtest: gut
