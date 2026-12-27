@@ -141,6 +141,43 @@ public class LagerTest implements FabricClientGameTest {
 			c.getInput().pressKey(GLFW.GLFW_KEY_K);
 			c.waitTicks(3);
 			pruefe("K löst die Markierung", anzahl() == 2 && summe("OAK_LOG") == 0);
+
+			// Servermenü in Kistenform darf nicht als Kiste zählen: 6 Reihen passen nicht zu einer einzelnen Kiste
+			c.getInput().pressKey(GLFW.GLFW_KEY_K);
+			c.waitTicks(2);
+			s.runCommand("setblock 0 101 -2 minecraft:stone");
+			c.getInput().pressKey(o -> o.keyUse);
+			c.waitTicks(3);
+			s.runOnServer(srv -> srv.getPlayerList().getPlayers().get(0).openMenu(new net.minecraft.world.SimpleMenuProvider(
+					(id, inv, p) -> net.minecraft.world.inventory.ChestMenu.sixRows(id, inv, new net.minecraft.world.SimpleContainer(java.util.stream.IntStream.range(0, 54)
+							.mapToObj(i -> new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOLD_BLOCK, 64)).toArray(net.minecraft.world.item.ItemStack[]::new))),
+					net.minecraft.network.chat.Component.literal("Markt"))));
+			c.waitFor(mc -> mc.screen instanceof AbstractContainerScreen);
+			c.waitTicks(5);
+			schliesse();
+			pruefe("Menü wie /markt wird nicht mitgezählt", summe("GOLD_BLOCK") == 0, summe("GOLD_BLOCK"));
+			s.runCommand("setblock 0 101 -2 minecraft:air");
+			c.waitTicks(5);
+
+			// Deutsche Oberfläche
+			var neuLaden = c.computeOnClient(mc -> {
+				mc.getLanguageManager().setSelected("de_de");
+				mc.options.languageCode = "de_de";
+				return mc.reloadResourcePacks();
+			});
+			c.waitFor(mc -> neuLaden.isDone(), 1200);
+			c.waitTicks(40);
+			oeffne();
+			bild("9_deutsch_offen");
+			schliesse();
+			c.getInput().pressKey(GLFW.GLFW_KEY_J);
+			c.waitTicks(5);
+			bild("10_deutsch_hinweis");
+			s.runCommand("setblock 4 100 -2 minecraft:barrel[facing=up]");
+			stelle(4.5, 0.5, "4.5 100.5 -1.5");
+			c.getInput().pressKey(GLFW.GLFW_KEY_K);
+			c.waitTicks(3);
+			bild("11_deutsch_fass");
 		}
 		System.out.println("LAGERTEST ALLES OK, " + gut + " Prüfungen");
 	}

@@ -50,7 +50,7 @@ final class Anzeige {
 					PoseStack ps = c.matrices();
 					ps.pushPose();
 					ps.translate(b[0] - cam.x, b[1] - cam.y, b[2] - cam.z);
-					kasten(ps.last().pose(), v, -0.004f, 1.004f);
+					kasten(ps.last().pose(), v, -0.01f, 1.01f);
 					ps.popPose();
 				}
 			}
@@ -66,6 +66,10 @@ final class Anzeige {
 				{a, a, a, b, a, a, b, b, a, a, b, a}, {b, a, b, a, a, b, a, b, b, b, b, b},
 				{a, a, b, a, a, a, a, b, a, a, b, b}, {b, a, a, b, a, b, b, b, b, b, b, a},
 				{a, b, a, b, b, a, b, b, b, a, b, b}, {a, a, b, b, a, b, b, a, a, a, a, a}};
-		for (float[] e : ecken) for (int i = 0; i < 12; i += 3) v.addVertex(m, e[i], e[i + 1], e[i + 2]).setColor(ORANGE);
+		for (float[] e : ecken) {
+			// Beide Seiten zeichnen, sonst ist der Schimmer bei Fässern und Shulker-Kisten verdeckt
+			for (int i = 0; i < 12; i += 3) v.addVertex(m, e[i], e[i + 1], e[i + 2]).setColor(ORANGE);
+			for (int i = 9; i >= 0; i -= 3) v.addVertex(m, e[i], e[i + 1], e[i + 2]).setColor(ORANGE);
+		}
 	}
 }

@@ -173,7 +173,7 @@ public final class LagerMod implements ClientModInitializer {
 		}
 		Offen o = offen;
 		int kopf = c.getMenu() instanceof ChestMenu m ? 114 + m.getRowCount() * 18 : 166;
-		int b = 74;
+		int b = 86;
 		int x = Math.min(breite / 2 + 92, breite - b - 2);
 		int y = Math.max(2, (hoehe - kopf) / 2);
 		o.knopf = Button.builder(Component.empty(), k -> knopf(o)).bounds(x, y, b, 20).build();

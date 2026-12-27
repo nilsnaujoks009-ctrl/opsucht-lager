@@ -2,7 +2,7 @@ plugins {
 	id 'fabric-loom' version "${loom_version}"
 }
 
-version = "${project.mod_version}+${project.minecraft_version}"
+version = project.mod_version
 group = 'de.opsuchtlager'
 base { archivesName = 'opsucht-lager' }
 
