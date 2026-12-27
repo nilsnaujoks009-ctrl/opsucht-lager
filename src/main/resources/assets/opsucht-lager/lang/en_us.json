@@ -31,7 +31,6 @@
 	"opsucht-lager.rahmen.aus": "Selected chests only glow while selecting.",
 	"opsucht-lager.leeren.frage": "All %s chests lose their mark. To confirm: /oplager leeren ja",
 	"opsucht-lager.leeren.fertig": "All marks removed.",
-	"opsucht-lager.auswahl.an": "Selecting chests: on",
 	"opsucht-lager.auswahl.aus": "Selecting chests: off. %s chests are saved.",
 	"opsucht-lager.banner": "Selecting chests is on, %s ends it",
 	"opsucht-lager.banner.hilfe": "Left click: add (you can hold it), sneak + left click: remove",

@@ -184,9 +184,9 @@ public final class Lager {
 	}
 
 	/** Das ganze Lager, klein gepackt für die Adresse der Webseite. Alles hinter dem # bleibt im Browser. */
-	public String gepackt() {
+	public static String packe(String text) {
 		Deflater d = new Deflater(9, true);
-		d.setInput(export().getBytes(StandardCharsets.UTF_8));
+		d.setInput(text.getBytes(StandardCharsets.UTF_8));
 		d.finish();
 		ByteArrayOutputStream aus = new ByteArrayOutputStream();
 		byte[] puffer = new byte[4096];

@@ -27,7 +27,10 @@ final class Anzeige {
 	void hud(GuiGraphics g) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.screen != null || mc.options.hideGui) return;
-		if (mod.auswahl()) banner(g, mc);
+		if (mod.auswahl()) {
+			banner(g, mc);
+			return;
+		}
 		if (mod.lager().kisten().isEmpty()) return;
 		Kiste k = mod.lager().suche(mod.angeschaut());
 		if (k == null) return;

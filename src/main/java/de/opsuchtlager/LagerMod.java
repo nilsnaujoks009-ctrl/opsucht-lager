@@ -172,8 +172,9 @@ public final class LagerMod implements ClientModInitializer {
 
 	private void umschalten(Minecraft mc) {
 		auswahl = !auswahl;
-		if (!auswahl) lager.speichereWennNoetig();
-		mc.player.displayClientMessage(auswahl ? text("auswahl.an") : text("auswahl.aus", lager.kisten().size()), true);
+		if (auswahl) return;
+		lager.speichereWennNoetig();
+		mc.player.displayClientMessage(text("auswahl.aus", lager.kisten().size()), true);
 	}
 
 	/** Läuft bei jedem Bild, damit auch beim schnellen Drüberziehen keine Kiste ausgelassen wird. */
@@ -270,8 +271,9 @@ public final class LagerMod implements ClientModInitializer {
 		}
 		hochgeladenUm = System.currentTimeMillis();
 		if (offen != null) lies(offen);
-		mc.keyboardHandler.setClipboard(lager.export());
-		URI ziel = lager.browser() ? ziel(lager.gepackt()) : null;
+		String text = lager.export();
+		mc.keyboardHandler.setClipboard(text);
+		URI ziel = lager.browser() ? ziel(Lager.packe(text)) : null;
 		boolean direkt = ziel != null;
 		long stueck = lager.kisten().stream().mapToLong(Kiste::stueck).sum();
 		int waren = lager.summe(false).size() + lager.summe(true).size();

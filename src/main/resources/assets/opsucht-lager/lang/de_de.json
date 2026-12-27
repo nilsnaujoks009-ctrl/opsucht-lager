@@ -31,7 +31,6 @@
 	"opsucht-lager.rahmen.aus": "Ausgewählte Kisten leuchten nur noch beim Auswählen.",
 	"opsucht-lager.leeren.frage": "Damit verlieren alle %s Kisten ihre Markierung. Zum Bestätigen: /oplager leeren ja",
 	"opsucht-lager.leeren.fertig": "Alle Markierungen entfernt.",
-	"opsucht-lager.auswahl.an": "Kisten auswählen: an",
 	"opsucht-lager.auswahl.aus": "Kisten auswählen: aus. %s Kisten sind gespeichert.",
 	"opsucht-lager.banner": "Kisten auswählen ist an, %s beendet",
 	"opsucht-lager.banner.hilfe": "Linksklick: dazu (gedrückt halten geht), Schleichen + Linksklick: weg",
