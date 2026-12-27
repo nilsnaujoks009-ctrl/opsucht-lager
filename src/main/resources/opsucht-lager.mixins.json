@@ -1,0 +1,7 @@
+{
+	"required": false,
+	"package": "de.opsuchtlager.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": ["MenueMixin"],
+	"injectors": { "defaultRequire": 0 }
+}

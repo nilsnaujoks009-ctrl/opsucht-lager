@@ -1,18 +1,24 @@
 package de.opsuchtlager.test;
 
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.Inflater;
 
+import com.sun.net.httpserver.HttpServer;
 import de.opsuchtlager.Kiste;
 import de.opsuchtlager.Lager;
 import de.opsuchtlager.LagerMod;
+import de.opsuchtlager.Markt;
 import de.opsuchtlager.Ort;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -25,7 +31,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.inventory.ClickType;
 import org.lwjgl.glfw.GLFW;
 
-/** Spielt die Mod in einem echten Minecraft durch: markieren, öffnen, zählen, kopieren, abbauen. */
+/** Spielt die Mod in einem echten Minecraft durch: markieren, öffnen, zählen, kopieren, abbauen, schnell lesen, Aufträge und Kasse. */
 public class LagerTest implements FabricClientGameTest {
 	private ClientGameTestContext c;
 	private TestServerContext s;
@@ -119,7 +125,8 @@ public class LagerTest implements FabricClientGameTest {
 			c.runOnClient(mc -> LagerMod.browser = geoeffnet::add);
 			c.getInput().pressKey(GLFW.GLFW_KEY_J);
 			c.waitTicks(3);
-			pruefe("J lädt auch bei offener Kiste hoch", geoeffnet.size() == 1, geoeffnet);
+			pruefe("J öffnet keinen Tab mehr", geoeffnet.isEmpty(), geoeffnet);
+			pruefe("J lädt auch bei offener Kiste hoch", ablage().contains("\"typ\":\"opsucht-lager\"") && !ablage().contains("STONE"), ablage());
 			schliesse();
 			pruefe("Entnommenes ist sofort abgezogen", summe("STONE") == 0 && summe("OAK_LOG") == 64, summe("STONE"));
 			c.waitTicks(40);
@@ -130,13 +137,20 @@ public class LagerTest implements FabricClientGameTest {
 			c.runOnClient(mc -> mc.player.connection.sendCommand("oplager kisten"));
 			c.waitTicks(3);
 			stelle(6.5, 6.5, "6.5 110 -1.5");
+			c.runOnClient(mc -> mc.keyboardHandler.setClipboard("leer"));
 			c.getInput().pressKey(GLFW.GLFW_KEY_J);
 			c.waitTicks(3);
-			pruefe("J geht überall, auch ohne auf eine Kiste zu schauen", geoeffnet.size() == 2);
-			String adresse = geoeffnet.get(1).toString();
-			System.out.println("ADRESSE " + adresse);
-			pruefe("alle ausgewählten Kisten sind in der Adresse", auspacken(adresse).equals(c.computeOnClient(mc -> mc.keyboardHandler.getClipboard())), auspacken(adresse));
+			pruefe("J geht überall, auch ohne auf eine Kiste zu schauen", ablage().contains("opsucht-lager") && geoeffnet.isEmpty());
 			bild("6_befehl_und_hochladen");
+			befehl("schalter browser");
+			c.waitTicks(40);
+			c.getInput().pressKey(GLFW.GLFW_KEY_J);
+			c.waitTicks(3);
+			pruefe("auf Wunsch öffnet J die Webseite doch", geoeffnet.size() == 1);
+			befehl("schalter browser");
+			String adresse = geoeffnet.get(0).toString();
+			System.out.println("ADRESSE " + adresse);
+			pruefe("alle ausgewählten Kisten sind in der Adresse", auspacken(adresse).equals(ablage()), auspacken(adresse));
 			URI gross = LagerMod.ziel("A".repeat(9000));
 			try {
 				pruefe("großes Lager geht über eine Datei", gross.getScheme().equals("file") && Files.readString(Path.of(gross)).contains("#lager=" + "A".repeat(9000) + "\""), gross);
@@ -144,9 +158,7 @@ public class LagerTest implements FabricClientGameTest {
 				throw new AssertionError(e);
 			}
 			String text = c.computeOnClient(mc -> LagerMod.get().lager().export());
-			String ablage = c.computeOnClient(mc -> mc.keyboardHandler.getClipboard());
 			System.out.println("EXPORT " + text);
-			System.out.println("ABLAGE " + (ablage.contains("opsucht-lager") ? "gefüllt" : "leer: " + ablage));
 			pruefe("alle vier Kisten sind dabei", text.contains("\"kisten\":4") && text.contains("\"OAK_LOG\":64") && text.contains("\"GLASS\":7") && text.contains("\"SAND\":50") && text.contains("\"EMERALD\":3") && text.contains("Excalibur"));
 			pruefe("keine Koordinaten in der Kopie", !text.contains("minecraft:") && !text.contains("bloecke"));
 
@@ -160,6 +172,8 @@ public class LagerTest implements FabricClientGameTest {
 			s.runCommand("fill -3 100 1 3 103 1 minecraft:air");
 
 			// Datei auf der Platte
+			c.runOnClient(mc -> LagerMod.get().lager().speichere(true));
+			c.waitTicks(20);
 			Path datei = FabricLoader.getInstance().getConfigDir().resolve("opsucht-lager").resolve("lager.json");
 			Lager neu = new Lager(datei);
 			neu.lade();
@@ -205,6 +219,7 @@ public class LagerTest implements FabricClientGameTest {
 			pruefe("fünf Sekunden draufhalten baut nichts ab", c.computeOnClient(mc -> java.util.stream.IntStream.rangeClosed(-2, 2).allMatch(x -> Ort.an(mc.level, new BlockPos(x, 100, -7)) != null)));
 			c.getInput().pressKey(GLFW.GLFW_KEY_K);
 			c.waitTicks(3);
+			c.waitTicks(20);
 			Lager platte = new Lager(datei);
 			platte.lade();
 			platte.server(c.computeOnClient(mc -> "einzelspieler/" + mc.getSingleplayerServer().getWorldData().getLevelName()));
@@ -213,6 +228,9 @@ public class LagerTest implements FabricClientGameTest {
 			c.waitTicks(40);
 			pruefe("Auswahl aus: Abbauen geht wieder normal", anzahl() == 6, anzahl());
 			s.runCommand("gamemode creative @a");
+			schnellLesen();
+			markt();
+			vieleKisten();
 			stelle(0.5, 0.5, "0.5 100.4 -1.5");
 
 			// Servermenü in Kistenform darf nicht als Kiste zählen: 6 Reihen passen nicht zu einer einzelnen Kiste
@@ -255,6 +273,208 @@ public class LagerTest implements FabricClientGameTest {
 			bild("11_deutsch_auswahl");
 		}
 		System.out.println("LAGERTEST ALLES OK, " + gut + " Prüfungen");
+	}
+
+	/** Rechtsklick im Auswahlmodus liest Kisten, ohne dass ein Fenster aufgeht. */
+	private void schnellLesen() {
+		for (int z = 1; z <= 5; z++) s.runCommand("setblock -7 100 " + z + " minecraft:chest[facing=east]{Items:[{Slot:0b,id:\"minecraft:bread\",count:" + z + "}]}");
+		s.runCommand("item replace entity @a weapon.mainhand with minecraft:stone");
+		stelle(-4.5, 3.5, "-6.5 100.5 3.5");
+		int vorher = anzahl();
+		c.getInput().pressKey(GLFW.GLFW_KEY_K);
+		c.waitTicks(3);
+
+		c.getInput().pressKey(o -> o.keyUse);
+		c.waitTicks(10);
+		pruefe("Rechtsklick auf nicht ausgewählte Kiste macht nichts", keinFenster() && anzahl() == vorher && summe("BREAD") == 0);
+		c.runOnClient(mc -> mc.player.setXRot(60));
+		c.waitTicks(2);
+		c.getInput().pressKey(o -> o.keyUse);
+		c.waitTicks(10);
+		pruefe("beim Auswählen wird kein Block gesetzt", c.computeOnClient(mc -> mc.level.getBlockState(new BlockPos(-6, 100, 3)).isAir() && mc.level.getBlockState(new BlockPos(-5, 100, 3)).isAir()));
+
+		// Beide Maustasten halten und drüberziehen
+		c.runOnClient(mc -> mc.player.setXRot(25));
+		float[] drehung = {135, 116.6f, 90, 63.4f, 45};
+		c.runOnClient(mc -> mc.player.setYRot(135));
+		c.waitTicks(3);
+		c.getInput().holdKey(o -> o.keyAttack);
+		c.getInput().holdKey(o -> o.keyUse);
+		boolean fenster = false;
+		for (float d : drehung) {
+			c.runOnClient(mc -> mc.player.setYRot(d));
+			for (int i = 0; i < 10; i++) {
+				c.waitTick();
+				fenster |= !keinFenster();
+			}
+		}
+		c.getInput().releaseKey(o -> o.keyUse);
+		c.getInput().releaseKey(o -> o.keyAttack);
+		c.waitTicks(10);
+		bild("12_schnell_gelesen");
+		pruefe("drüberziehen wählt fünf Kisten aus und liest sie", anzahl() == vorher + 5 && summe("BREAD") == 15, anzahl() + " Kisten, " + summe("BREAD") + " Brote");
+		pruefe("dabei ging nie ein Fenster auf", !fenster);
+		pruefe("Kiste ist auch beim Server wieder zu", s.computeOnServer(srv -> {
+			var p = srv.getPlayerList().getPlayers().get(0);
+			return p.containerMenu == p.inventoryMenu;
+		}) && c.computeOnClient(mc -> mc.player.containerMenu == mc.player.inventoryMenu));
+
+		// Neuer Durchgang liest den neuen Inhalt
+		s.runCommand("item replace block -7 100 3 container.0 with minecraft:bread 50");
+		c.getInput().pressKey(GLFW.GLFW_KEY_K);
+		c.waitTicks(20);
+		c.getInput().pressKey(GLFW.GLFW_KEY_K);
+		c.runOnClient(mc -> mc.player.setYRot(90));
+		c.waitTicks(3);
+		c.getInput().holdKeyFor(o -> o.keyUse, 40);
+		c.waitTicks(5);
+		pruefe("neuer Durchgang holt den neuen Inhalt", summe("BREAD") == 62, summe("BREAD"));
+
+		// Abschaltbar
+		befehl("schalter schnell");
+		c.getInput().pressKey(o -> o.keyUse);
+		c.waitFor(mc -> mc.screen instanceof AbstractContainerScreen);
+		c.waitTicks(5);
+		schliesse();
+		befehl("schalter schnell");
+		c.getInput().pressKey(GLFW.GLFW_KEY_K);
+		c.waitTicks(3);
+		oeffne();
+		schliesse();
+		pruefe("ohne Auswahlmodus öffnet sich die Kiste normal", true);
+		s.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
+	}
+
+	/** Aufträge, Kasse, Suche und Tipps mit nachgestellten Servermeldungen und einer eigenen Preisliste. */
+	private void markt() {
+		for (String name : List.of("Akaziensetzling", "Andesit", "Blasseichenstamm", "Brot", "Bruchstein", "Diamant", "Diamantblock", "Ei", "Eichenstamm", "Eisenbarren", "Eisenerz", "Erde", "Fichtenstamm",
+				"Gelbe Wolle", "Granit", "Kies", "Kohle", "Kupfererz", "Melone", "Netherrack", "Netherziegel", "Obsidian", "Pfeil", "Quarzblock", "Schwarzeichenstamm", "Seelenerde", "Seelensand",
+				"Smaragd", "Smaragdblock", "Stein", "Weizenkörner", "Zuckerrohr")) {
+			String m = c.computeOnClient(mc -> LagerMod.material(name));
+			if (m == null) pruefe("Warenname " + name, false);
+		}
+		pruefe("alle 32 Warennamen aus deinen Protokollen sind bekannt", "WHEAT_SEEDS".equals(c.computeOnClient(mc -> LagerMod.material("Weizenkörner"))));
+
+		HttpServer netz;
+		double[] ei = {98.5};
+		try {
+			netz = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		} catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
+		netz.createContext("/", x -> {
+			String pfad = x.getRequestURI().getPath();
+			StringBuilder t = new StringBuilder();
+			if (pfad.equals("/market/prices")) t.append("{\"X\":{\"EGG\":[{\"orderSide\":\"BUY\",\"activeOrders\":3,\"price\":").append(ei[0])
+					.append("},{\"orderSide\":\"SELL\",\"activeOrders\":2,\"price\":90}],\"BREAD\":[{\"orderSide\":\"BUY\",\"activeOrders\":1,\"price\":12.5},{\"orderSide\":\"SELL\",\"activeOrders\":1,\"price\":9}]}}");
+			else if (pfad.equals("/market/history/BREAD")) {
+				LocalDateTime jetzt = LocalDateTime.now(ZoneId.of("Europe/Berlin")).withNano(0);
+				t.append("{\"HOURLY\":[");
+				for (int i = 0; i < 3; i++) t.append(i > 0 ? "," : "").append("{\"avgPrice\":12,\"items\":100,\"transactions\":9,\"timestamp\":\"").append(jetzt.minusHours(i)).append("\"}");
+				t.append("],\"DAILY\":[");
+				for (int i = 1; i < 25; i++) t.append(i > 1 ? "," : "").append("{\"avgPrice\":8,\"items\":1000,\"transactions\":50,\"timestamp\":\"").append(jetzt.minusDays(i)).append("\"}");
+				t.append("]}");
+			}
+			byte[] b = t.toString().getBytes(StandardCharsets.UTF_8);
+			x.sendResponseHeaders(b.length == 0 ? 404 : 200, b.length == 0 ? -1 : b.length);
+			x.getResponseBody().write(b);
+			x.close();
+		});
+		netz.start();
+		List<String> gesagt = Collections.synchronizedList(new ArrayList<>());
+		c.runOnClient(mc -> {
+			Markt.api = "http://127.0.0.1:" + netz.getAddress().getPort();
+			var normal = LagerMod.chat;
+			LagerMod.chat = t -> {
+				gesagt.add(t.getString());
+				normal.accept(t);
+			};
+			LagerMod.immerOpsucht = true;
+		});
+
+		server("Erstelle Verkaufsangebot für 326x Ei mit dem Preis 98,8$ (Wert: 32.208,8$) pro Item.");
+		server("Erstelle Kaufauftrag für 1.728x Weizenkörner mit dem Preis 2,1$ (Wert: 3.628,8$) pro Item.");
+		pruefe("zwei Aufträge aus dem Chat erkannt", c.computeOnClient(mc -> LagerMod.get().lager().auftraege().liste().stream().map(a -> a.verkauf + a.material + a.menge).toList())
+				.equals(List.of("trueEGG326", "falseWHEAT_SEEDS1728")));
+		c.waitFor(mc -> gesagt.stream().anyMatch(t -> t.startsWith("Unterboten")), 6000);
+		pruefe("Unterboten mit neuem Preis", gesagt.contains("Unterboten: Ei. Du verlangst 98,8 $, das beste Angebot ist jetzt 98,5 $. Neuer Preis: 98,4 $"), gesagt);
+		c.waitTicks(80);
+		pruefe("wird nur einmal gemeldet", gesagt.stream().filter(t -> t.startsWith("Unterboten")).count() == 1, gesagt);
+
+		befehl("auftraege");
+		bild("13_auftraege");
+		server("Dein Verkaufsangebot wurde erfolgreich ausgeführt!");
+		pruefe("sagt, was verkauft wurde", gesagt.contains("Verkauft: 326 × Ei. Hol dein Geld in /markt ab."), gesagt);
+		server("Du hast 30.598,36$ erhalten.");
+		pruefe("nach dem Abholen ist der Auftrag weg", c.computeOnClient(mc -> LagerMod.get().lager().auftraege().liste().size()) == 1);
+		server("Du hast deinen Lohn von 5.307,75$ erhalten!");
+		server("Kontostand von " + c.computeOnClient(mc -> mc.getUser().getName()) + ": 1.234.567,5$");
+		c.runOnClient(mc -> mc.player.connection.sendCommand("me OPSUCHT » Du hast 999$ erhalten."));
+		c.waitTicks(5);
+		String export = c.computeOnClient(mc -> LagerMod.get().lager().export());
+		System.out.println("EXPORT2 " + export);
+		pruefe("Kasse stimmt", export.contains("\"lohn\":[5307.75,0.0,1.0]") && export.contains("\"markt\":[30598.36,3628.8,0.0]") && export.contains("\"konto\":1234567.5"), export);
+		pruefe("Auftrag ist in der Kopie", export.contains("\"material\":\"WHEAT_SEEDS\"") && export.contains("\"rest\":1728"), export);
+
+		stelle(-2.5, 3.5, "-6.5 100.5 3.5");
+		befehl("suche brot");
+		pruefe("Suche findet alle fünf Kisten", c.computeOnClient(mc -> LagerMod.get().lager().kisten().stream().filter(LagerMod.get()::gesucht).count()) == 5);
+		c.waitTicks(15);
+		bild("14_suche");
+		befehl("suche gibtesnicht");
+		pruefe("Suche ohne Treffer", c.computeOnClient(mc -> LagerMod.get().lager().kisten().stream().noneMatch(LagerMod.get()::gesucht)));
+
+		befehl("tipps");
+		c.waitFor(mc -> gesagt.stream().anyMatch(t -> t.startsWith("Verkaufs-Tipp")), 6000);
+		pruefe("Verkaufs-Tipp", gesagt.contains("Verkaufs-Tipp: Brot wird gerade 50 % teurer gehandelt als im Monatsschnitt. Du hast 62 Stück, dein Preis wäre 12,4 $."), gesagt);
+		c.waitTicks(5);
+		bild("15_tipp");
+		c.runOnClient(mc -> LagerMod.immerOpsucht = false);
+		netz.stop(0);
+	}
+
+	/** So viele Kisten wie in einem echten Lager: Speichern und Zeichnen dürfen nicht ruckeln. */
+	private void vieleKisten() {
+		String welt = c.computeOnClient(mc -> mc.level.dimension().identifier().toString());
+		int vorher = anzahl();
+		long ms = c.computeOnClient(mc -> {
+			Lager l = LagerMod.get().lager();
+			long t = System.nanoTime();
+			for (int i = 0; i < 3000; i++) l.markiere(new Ort(welt, List.of(new BlockPos(i % 60 - 30, 60 + i / 60 % 30, 20 + i / 1800)), false));
+			return (System.nanoTime() - t) / 1000000;
+		});
+		long speichern = c.computeOnClient(mc -> {
+			long t = System.nanoTime();
+			LagerMod.get().lager().speichere(true);
+			return (System.nanoTime() - t) / 1000000;
+		});
+		c.waitTicks(40);
+		int bilder = c.computeOnClient(mc -> mc.getFps());
+		System.out.println("3000 KISTEN auswählen " + ms + " ms, speichern " + speichern + " ms, danach " + bilder + " Bilder pro Sekunde");
+		pruefe("3000 Kisten bremsen nicht", anzahl() == vorher + 3000 && ms < 1000 && speichern < 100, ms + " / " + speichern);
+		c.runOnClient(mc -> {
+			Lager l = LagerMod.get().lager();
+			for (Kiste k : new ArrayList<>(l.kisten()).subList(vorher, vorher + 3000)) l.entferne(k);
+		});
+		pruefe("wieder aufgeräumt", anzahl() == vorher);
+	}
+
+	private void server(String text) {
+		s.runCommand("tellraw @a \"OPSUCHT » " + text + "\"");
+		c.waitTicks(5);
+	}
+
+	private void befehl(String text) {
+		c.runOnClient(mc -> mc.player.connection.sendCommand("oplager " + text));
+		c.waitTicks(3);
+	}
+
+	private boolean keinFenster() {
+		return c.computeOnClient(mc -> mc.screen == null);
+	}
+
+	private String ablage() {
+		return c.computeOnClient(mc -> mc.keyboardHandler.getClipboard());
 	}
 
 	private void stelle(double x, double z, String ziel) {
