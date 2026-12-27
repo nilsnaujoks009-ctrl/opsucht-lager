@@ -165,8 +165,8 @@ public class LagerTest implements FabricClientGameTest {
 				mc.options.languageCode = "de_de";
 				return mc.reloadResourcePacks();
 			});
-			c.waitFor(mc -> neuLaden.isDone(), 1200);
-			c.waitTicks(40);
+			c.waitFor(mc -> neuLaden.isDone() && mc.getOverlay() == null, 2400);
+			c.waitTicks(20);
 			oeffne();
 			bild("9_deutsch_offen");
 			schliesse();
